@@ -1,0 +1,267 @@
+# @name    Velitas
+# @desc    Christmas animation made for Colombia's Dia de las Velitas (Dec 7). Scrolls right to left: waving Colombian flag, three flickering candles, a sparkling "FELIZ DIA DE VELITAS" message, more candles, a twinkling Christmas tree, a gift, light garland and falling snow. Speed adjustable in settings. (TC002 52x16)
+# @author  gonzalogabriel + Claude
+# @version 1.1
+# @display 52x16
+# @config  sound bool "Jingle Bells al iniciar" default=false group="General"
+# @config  speed number "Velocidad (10 lento - 100 rapido)" default=30 min=10 max=100 step=5 group="General" help="Velocidad del desplazamiento; menor = mas lento"
+
+import math
+
+var GOLD   = 0xFACC15
+var WHITE  = 0xFFFFFF
+var ORANGE = 0xFF8A1F
+var RED    = 0xEF4444
+var GREEN  = 0x22C55E
+var BLUE   = 0x3B82F6
+var PINK   = 0xEC4899
+var SNOW   = 0x7C8FA8
+var JINGLE = "jingle:d=8,o=6,b=170:e,e,4e,e,e,4e,e,g,c.,16d,2e"
+
+var MSG    = "FELIZ DIA DE VELITAS"
+var SPEED  = 0.45
+var FPS    = 40.0
+var GAP    = 14
+
+def spd()
+  var v = store.get("speed", 30)
+  if v < 5
+    v = 5
+  end
+  return v / 100.0
+end
+
+def px(x, y, c)
+  if x >= 0 && x < 52 && y >= 0 && y < 16
+    pixel(x, y, c)
+  end
+end
+
+def rnd(v)
+  if v >= 0
+    return int(v + 0.5)
+  end
+  return -int(-v + 0.5)
+end
+
+def candle(cx, h, body, shade, ph, t)
+  var ytop = 16 - h
+  for yy: ytop .. 15
+    px(cx - 1, yy, body)
+    px(cx, yy, body)
+    px(cx + 1, yy, shade)
+  end
+  px(cx, ytop, WHITE)
+  # llama
+  var sw = (t / 120 + ph) % 4
+  var dx = 0
+  if sw == 1  dx = 1
+  elif sw == 3 dx = -1 end
+  px(cx, ytop - 1, 0xFFF3B0)
+  px(cx, ytop - 2, 0xFFC107)
+  if (t / 70 + ph) % 7 != 0
+    px(cx + dx, ytop - 3, 0xFF6A00)
+  end
+  var g = (t / 130 + ph) % 3
+  if g == 0
+    px(cx - 1, ytop - 1, 0x4A2A00)
+  elif g == 1
+    px(cx + 1, ytop - 1, 0x4A2A00)
+  end
+end
+
+def flag(x0, t)
+  for yy: 1 .. 15
+    px(x0, yy, 0x8B8B8B)
+  end
+  for c: 0 .. 11
+    var dy = rnd(math.sin(t / 170.0 + c * 0.7) * c / 8.0)
+    for r: 0 .. 7
+      var col = 0xFCD116
+      if r >= 6
+        col = 0xCE1126
+      elif r >= 4
+        col = 0x003893
+      end
+      px(x0 + 1 + c, 2 + r + dy, col)
+    end
+  end
+end
+
+def tree(cx, t)
+  var hw = [0, 1, 2, 1, 2, 3, 2, 3, 4, 5, 5]
+  for i: 0 .. 10
+    var y = 3 + i
+    var w = hw[i]
+    for x: cx - w .. cx + w
+      var c = 0x16A34A
+      if (x + y) % 3 == 0
+        c = 0x15803D
+      end
+      px(x, y, c)
+    end
+  end
+  for yy: 14 .. 15
+    px(cx - 1, yy, 0x7C4A21)
+    px(cx, yy, 0x7C4A21)
+    px(cx + 1, yy, 0x7C4A21)
+  end
+  # estrella
+  var tw = (t / 250) % 2
+  var sc = GOLD
+  if tw == 1
+    sc = WHITE
+  end
+  px(cx, 2, sc)
+  px(cx, 1, sc)
+  px(cx - 1, 2, GOLD)
+  px(cx + 1, 2, GOLD)
+  # bolas de colores parpadeando
+  var orn = [[-1,5],[1,6],[-2,8],[1,8],[0,7],[-3,11],[2,11],[-1,10],[1,9],[-4,12],[0,12],[3,12]]
+  var pal = [RED, GOLD, BLUE, PINK]
+  for k: 0 .. 11
+    var o = orn[k]
+    var ph = (t / 300 + k) % 4
+    var on = (t / 160 + k * 3) % 5
+    if on != 0
+      px(cx + o[0], o[1], pal[ph])
+    end
+  end
+end
+
+def gift(gx, t)
+  for yy: 10 .. 15
+    for xx: 0 .. 6
+      px(gx + xx, yy, 0xDC2626)
+    end
+  end
+  for yy: 10 .. 15
+    px(gx + 3, yy, GOLD)
+  end
+  for xx: 0 .. 6
+    px(gx + xx, 12, GOLD)
+  end
+  px(gx + 2, 9, GOLD)
+  px(gx + 4, 9, GOLD)
+  if (t / 400) % 2 == 0
+    px(gx + 1, 11, WHITE)
+  end
+end
+
+class velitas
+  var ox, W, TX, Wt, tpos, snx, sny, snv, ready
+  def init()
+    self.ox = width()
+    self.W = 0
+    self.TX = 36
+    self.Wt = 0
+    self.tpos = []
+    self.snx = []
+    self.sny = []
+    self.snv = []
+    self.ready = false
+    for i: 0 .. 9
+      self.snx.push((i * 7 + 3) % 52)
+      self.sny.push((i * 3) % 16 + 0.0)
+      self.snv.push(0.07 + (i % 4) * 0.03)
+    end
+  end
+  def layout()
+    if self.ready
+      return
+    end
+    var x = 0
+    for i: 0 .. size(MSG) - 1
+      var ch = MSG[i]
+      self.tpos.push(x)
+      if ch == " "
+        x = x + 3
+      else
+        x = x + text_ink_width(ch) + 1
+      end
+    end
+    self.Wt = x
+    self.W = self.TX + x + 3 + 40
+    self.ready = true
+  end
+  def duration()
+    self.layout()
+    var travel = width() + self.W + GAP
+    return int(travel / (spd() * FPS) * 1000 * 1.1) + 1500
+  end
+  def on_show()
+    self.ox = width()
+    if store.get("sound", false)
+      sound.play({'rtttl': JINGLE})
+    end
+  end
+  def draw()
+    self.layout()
+    clear()
+    var t = now_ms()
+    # nieve fija en pantalla
+    for i: 0 .. 9
+      var y = self.sny[i] + self.snv[i]
+      if y >= 16
+        y = 0.0
+        self.snx[i] = (self.snx[i] + 17) % 52
+      end
+      self.sny[i] = y
+      px(self.snx[i], int(y), SNOW)
+    end
+    var o = int(self.ox)
+    var e = self.TX + self.Wt + 3
+    # estrellas y guirnalda sobre el mensaje
+    for k: 0 .. 8
+      var sx = o + self.TX + (k * 9 + 4) % self.Wt
+      var sy = (k * 5) % 4
+      if (t / 200 + k * 3) % 5 < 2
+        px(sx, sy, WHITE)
+      else
+        px(sx, sy, 0x3A3A66)
+      end
+    end
+    var pal = [RED, GOLD, GREEN, BLUE]
+    for x: 0 .. self.Wt - 1
+      px(o + self.TX + x, 13, 0x1F3D1F)
+      if x % 4 == 0
+        px(o + self.TX + x, 14, pal[(x / 4 + t / 250) % 4])
+      end
+    end
+    # bandera + velitas
+    flag(o, t)
+    candle(o + 18, 7, 0xFFF1D6, 0xD9B98A, 0, t)
+    candle(o + 24, 8, 0xFFE08A, 0xD4A93C, 1, t)
+    candle(o + 30, 6, 0xFFD6E0, 0xD99AAE, 2, t)
+    # mensaje con destello
+    var n = size(MSG)
+    var sweep = (t / 110) % (n + 8)
+    for i: 0 .. n - 1
+      var ch = MSG[i]
+      if ch != " "
+        var col = GOLD
+        if i >= 6 && i < 12
+          col = 0xF8FAFC
+        elif i >= 12
+          col = ORANGE
+        end
+        if i == sweep
+          col = WHITE
+        end
+        text(o + self.TX + self.tpos[i], 11, ch, col)
+      end
+    end
+    # velitas de cierre + arbolito + regalo
+    candle(o + e + 2, 6, 0xFFE08A, 0xD4A93C, 3, t)
+    candle(o + e + 8, 8, 0xFFF1D6, 0xD9B98A, 1, t)
+    candle(o + e + 14, 7, 0xFFD6E0, 0xD99AAE, 2, t)
+    tree(o + e + 22, t)
+    gift(o + e + 31, t)
+    self.ox = self.ox - spd()
+    if self.ox < -self.W
+      self.ox = width() + GAP
+    end
+  end
+end
+
+return velitas()
